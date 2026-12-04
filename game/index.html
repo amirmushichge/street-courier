@@ -359,11 +359,6 @@ function draw() {
     if (G.delivered < 3 && !TOUCH) keycap('X', ex(aimed.x, pz(aimed)), ey(aimed.y - 0.32, pz(aimed)));
   }
   for (const o of G.obs) if (X(o.x) < W + U && X(o.x) > -2 * U) drawOb(o);
-  drawTraffic();
-  if (mode === 'play' && !TOUCH && !G.air) {
-    const o = seenJump < 3 && G.obs.find(o => !o.hit && Math.abs(o.y - G.y) < 0.3 && o.x - G.x > 0.15 && o.x - G.x < 1.9);
-    if (o) keycap('Space', ex(o.x + o.w / 2, depthOf(o.x, o.y)), ey(o.y + o.h + 0.42, depthOf(o.x, o.y))); else if (nextStair && seenClimb < 2 && nextStair.x0 - G.x < 2.2) keycap('Space', X(nextStair.x0 + 0.1), Y(nextStair.y0 + 1.6));
-  }
   { const hx = ex(G.x, hz), hy0 = ey(G.y + 0.5, hz), g = cx.createRadialGradient(hx, hy0, 0.1 * U, hx, hy0, 0.95 * U); g.addColorStop(0, 'rgba(255,250,238,.42)'); g.addColorStop(1, 'rgba(255,250,238,0)'); cx.fillStyle = g; cx.fillRect(hx - U, hy0 - U, 2 * U, 2 * U); }
   const [a, fi] = heroFrame(), s = U / A.run.h, hy = G.y + offY, [gy, sg] = support(G.x, G.y + 0.05), sk = Math.max(0.3, 1 - (G.y - gy) * 0.6), hx = ex(G.x, hz);
   {                                            // the shadow lies on what is under the feet: a step, the roof, the pavement; it never spills over an edge
@@ -376,6 +371,11 @@ function draw() {
   const sq = landT < 0.14 && !G.air ? 1 - landT / 0.14 : 0; cx.save(); cx.translate(hx, ey(hy, hz)); cx.scale(1 + 0.06 * sq, 1 - 0.08 * sq); cx.translate(-hx, -ey(hy, hz));
   cx.drawImage(a.img, fi * a.w, 0, a.w, a.h, hx - a.anchor_x * s, ey(hy, hz) - a.baseline * s, a.w * s, a.h * s); cx.restore(); cx.globalAlpha = 1;
   railsOver(hx - a.anchor_x * s, ey(hy, hz) - a.baseline * s, a.w * s, a.h * s);
+  drawTraffic();                               // cars drive nearer the camera than the pavement, so they cover the courier too
+  if (mode === 'play' && !TOUCH && !G.air) {
+    const o = seenJump < 3 && G.obs.find(o => !o.hit && Math.abs(o.y - G.y) < 0.3 && o.x - G.x > 0.15 && o.x - G.x < 1.9);
+    if (o) keycap('Space', ex(o.x + o.w / 2, depthOf(o.x, o.y)), ey(o.y + o.h + 0.42, depthOf(o.x, o.y))); else if (nextStair && seenClimb < 2 && nextStair.x0 - G.x < 2.2) keycap('Space', X(nextStair.x0 + 0.1), Y(nextStair.y0 + 1.6));
+  }
   for (const q of G.shots) {                                   // the parcel in flight leads the eye
     q.z = q.z ?? hz; q.z += (depthOf(q.x, Math.max(0, q.y - 1)) - q.z) * 0.08; const SX = x => ex(x, q.z), SY = y => ey(y, q.z);
     for (let i = 5; i > 0; i--) { const t = i * 0.035, x = q.x - q.vx * t, y = q.y - q.vy * t - T.GRAV * t * t / 2; cx.fillStyle = `rgba(255,255,255,${0.5 - i * 0.08})`; cx.beginPath(); cx.arc(SX(x), SY(y), (0.1 - i * 0.012) * U, 0, 7); cx.fill(); }

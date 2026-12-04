@@ -10,6 +10,10 @@ const Snd = (() => {
   const USE = { step: ['step_3'], jump: ['jump_0', 'jump_1'], land: ['land_0'], throw: ['throw_0', 'throw_1'], catch: ['catch_0', 'catch_1', 'catch_2'], pick: ['pick_0', 'pick_1'], miss: ['miss_0', 'miss_1'], hit: ['hit_0'],
     bounce: ['bounce_0'], paint: ['paint_0', 'paint_1', 'paint_2'], over: ['over_0'], yay_baker: ['yay_baker_0', 'yay_baker_1'], yay_granny: ['yay_granny_0', 'yay_granny_1'], yay_teen: ['yay_teen_0', 'yay_teen_1'], hmph: ['hmph_0'],
     bark: ['bark_0', 'bark_1'], wings: ['wings_1'], moped: ['moped_0'], bell: ['bell_0'], car: ['car_0'], steam: ['steam_0'] };
+  // Files are fetched as soon as the page loads (fetch needs no key press), music first, so the music can start on the
+  // very key that starts the game; only decoding waits for the AudioContext.
+  const pre = {}, fetchAB = f => (pre[f] ??= fetch(`assets/snd/${f}`).then(r => { if (!r.ok) throw new Error(f); return r.arrayBuffer(); }));
+  if (!window.manual) { fetchAB('music.wav').catch(() => {}); fetchAB('amb.wav').catch(() => {}); fetchAB('town.wav').catch(() => {}); }
   async function init() {
     if (ac) { if (ac.state === 'suspended') ac.resume(); return; }
     const C = window.AudioContext || window.webkitAudioContext; if (!C) return;
@@ -17,17 +21,19 @@ const Snd = (() => {
       ac = new C(); const lim = ac.createDynamicsCompressor(); lim.threshold.value = -8; lim.ratio.value = 8; lim.attack.value = 0.003; lim.release.value = 0.18;
       bus.master = ac.createGain(); bus.master.gain.value = muted ? 0 : 1; bus.master.connect(lim); lim.connect(ac.destination);
       for (const [n, v] of [['fx', 1], ['bed', 1], ['music', 0]]) { bus[n] = ac.createGain(); bus[n].gain.value = v; bus[n].connect(bus.master); }
-      const get = async f => ac.decodeAudioData(await (await fetch(`assets/snd/${f}`)).arrayBuffer());
+      const get = async f => ac.decodeAudioData((await fetchAB(f)).slice(0));
+      startBeds(get);                                                  // music and street first, effects in parallel
       await Promise.all([...new Set(Object.values(USE).flat())].map(async n => { try { buf[n] = await get(n + '.wav'); } catch (e) {} }));
       for (const [k, l] of Object.entries(USE)) sets[k] = l.filter(n => buf[n]);
-      ready = true; startBeds(get);
+      ready = true; if (buf.steam_0) steam = loop(buf.steam_0, bus.bed, 0);
     } catch (e) { ready = false; }
   }
   async function startBeds(get) {
-    try { amb = loop(await get('amb.wav'), bus.bed, 0.85); } catch (e) {}
-    try { town = loop(await get('town.wav'), bus.bed, 0.9); } catch (e) {}           // bells, shutters, pigeons, a far radio
-    try { mus = loop(await get('music.wav'), bus.music, 0.5); bus.music.gain.setTargetAtTime(music ? 1 : 0, ac.currentTime, 0.5); } catch (e) {}
-    if (buf.steam_0) { steam = loop(buf.steam_0, bus.bed, 0); }
+    await Promise.all([
+      get('music.wav').then(b => { mus = loop(b, bus.music, 0.5); bus.music.gain.setTargetAtTime(music ? 1 : 0, ac.currentTime, 0.15); }).catch(() => {}),
+      get('amb.wav').then(b => { amb = loop(b, bus.bed, 0.85); }).catch(() => {}),
+      get('town.wav').then(b => { town = loop(b, bus.bed, 0.9); }).catch(() => {}),     // bells, shutters, pigeons, a far radio
+    ]);
   }
   function loop(b, to, v) { const s = ac.createBufferSource(), g = ac.createGain(); s.buffer = b; s.loop = true; g.gain.value = v; s.connect(g); g.connect(to); s.start(); return g; }
   function play(k, o = {}) {
