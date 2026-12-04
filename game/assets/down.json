@@ -1,0 +1,26 @@
+{
+ "name": "down",
+ "frames": 10,
+ "w": 161,
+ "h": 249,
+ "fps": 12,
+ "loop": true,
+ "source": "down_t01.mp4",
+ "video_frames": [
+  40,
+  43,
+  46,
+  49,
+  52,
+  55,
+  58,
+  61,
+  64,
+  67
+ ],
+ "seam": -3.807,
+ "baseline": 246,
+ "anchor_x": 89,
+ "vscale": 0.2598984771573604,
+ "ground_y": 1081
+}

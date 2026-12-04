@@ -1,0 +1,24 @@
+{
+ "name": "hit",
+ "frames": 8,
+ "w": 205,
+ "h": 249,
+ "fps": 12.0,
+ "loop": false,
+ "source": "hit_t02.mp4",
+ "video_frames": [
+  16,
+  21,
+  26,
+  31,
+  36,
+  41,
+  46,
+  51
+ ],
+ "seam": -3.906,
+ "baseline": 245,
+ "anchor_x": 134,
+ "vscale": 0.2598984771573604,
+ "ground_y": 1081
+}

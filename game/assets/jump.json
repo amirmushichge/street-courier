@@ -1,0 +1,26 @@
+{
+ "name": "jump",
+ "frames": 10,
+ "w": 157,
+ "h": 268,
+ "fps": 12.0,
+ "loop": false,
+ "source": "jump_t02.mp4",
+ "video_frames": [
+  56,
+  60,
+  64,
+  68,
+  72,
+  76,
+  80,
+  84,
+  88,
+  92
+ ],
+ "seam": -4.357,
+ "baseline": 250,
+ "anchor_x": 84,
+ "vscale": 0.2598984771573604,
+ "ground_y": 1081
+}

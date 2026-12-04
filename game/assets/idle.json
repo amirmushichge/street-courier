@@ -1,0 +1,28 @@
+{
+ "name": "idle",
+ "frames": 12,
+ "w": 129,
+ "h": 252,
+ "fps": 8.0,
+ "loop": true,
+ "source": "idle_t01.mp4",
+ "video_frames": [
+  32,
+  36,
+  40,
+  44,
+  48,
+  52,
+  56,
+  60,
+  64,
+  68,
+  72,
+  76
+ ],
+ "seam": -5.183,
+ "baseline": 248,
+ "anchor_x": 83,
+ "vscale": 0.2598984771573604,
+ "ground_y": 1081
+}

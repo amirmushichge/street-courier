@@ -1,0 +1,457 @@
+{
+ "1": {
+  "class_type": "VAELoader",
+  "inputs": {
+   "vae_name": "ltx-2.5-video-vae-bf16.safetensors"
+  }
+ },
+ "2": {
+  "class_type": "VAELoader",
+  "inputs": {
+   "vae_name": "ltx-2.5-audio-vae-bf16.safetensors"
+  }
+ },
+ "3": {
+  "class_type": "UNETLoader",
+  "inputs": {
+   "unet_name": "ltx-2.5-22b-distilled-transformer-bf16.safetensors",
+   "weight_dtype": "default"
+  }
+ },
+ "4": {
+  "class_type": "LTXICLoRALoaderModelOnly",
+  "inputs": {
+   "model": [
+    "3",
+    0
+   ],
+   "lora_name": "ltx-2.3-22b-ic-lora-union-control-ref0.5.safetensors",
+   "strength_model": 1.0
+  }
+ },
+ "5": {
+  "class_type": "LatentUpscaleModelLoader",
+  "inputs": {
+   "model_name": "ltx-2.5-latent-spatial-upscaler-x2-bf16-1.0.safetensors"
+  }
+ },
+ "6": {
+  "class_type": "CLIPLoader",
+  "inputs": {
+   "clip_name": "gemma4-12b-with-proj-ltx-2.5-bf16.safetensors",
+   "type": "ltxv",
+   "device": "default"
+  }
+ },
+ "7": {
+  "class_type": "CLIPTextEncode",
+  "inputs": {
+   "text": "A stylised 3D animated character, a stocky young parcel courier in a glossy tomato-red raincoat with the hood up and a big taped cardboard box strapped to his back, runs in place in a steady jog, seen exactly from the side, facing right. Locked-off orthographic side view, the camera does not move, the character stays in the same spot in the frame. His legs cycle in a bouncy, springy run, arms pump with bent elbows, the hood tip flops with each step, the cardboard box bounces slightly on the strap. Same character in every frame: same face, same red raincoat, navy trousers, cream rubber boots. Soft studio light, crisp clean vinyl-toy render. Background stays one flat, uniform chroma-key green with no floor, no shadow and no other objects. Every frame is crisp and sharp like a still render, no motion blur, no smearing, no ghosting of the legs or boots.",
+   "clip": [
+    "6",
+    0
+   ]
+  }
+ },
+ "8": {
+  "class_type": "CLIPTextEncode",
+  "inputs": {
+   "text": "",
+   "clip": [
+    "6",
+    0
+   ]
+  }
+ },
+ "9": {
+  "class_type": "LTXVConditioning",
+  "inputs": {
+   "positive": [
+    "7",
+    0
+   ],
+   "negative": [
+    "8",
+    0
+   ],
+   "frame_rate": 24.0
+  }
+ },
+ "10": {
+  "class_type": "LoadImage",
+  "inputs": {
+   "image": "2f22014e17e5c7b09237ce9b4588d5cb0cc36f1db33579c9ec89fa0914940646.png"
+  }
+ },
+ "11": {
+  "class_type": "ImageScale",
+  "inputs": {
+   "image": [
+    "10",
+    0
+   ],
+   "upscale_method": "lanczos",
+   "width": 2048,
+   "height": 1152,
+   "crop": "center"
+  }
+ },
+ "12": {
+  "class_type": "LoadVideo",
+  "inputs": {
+   "file": "fd42a1a3f74497590583e5e3a6968c6886fe4d20cd674339aaf829b14ea56fa7.mp4"
+  }
+ },
+ "13": {
+  "class_type": "GetVideoComponents",
+  "inputs": {
+   "video": [
+    "12",
+    0
+   ]
+  }
+ },
+ "14": {
+  "class_type": "ImageScale",
+  "inputs": {
+   "image": [
+    "13",
+    0
+   ],
+   "upscale_method": "bilinear",
+   "width": 1024,
+   "height": 576,
+   "crop": "center"
+  }
+ },
+ "15": {
+  "class_type": "EmptyLTXVLatentVideo",
+  "inputs": {
+   "width": 1024,
+   "height": 576,
+   "length": 121,
+   "batch_size": 1
+  }
+ },
+ "16": {
+  "class_type": "LTXVImgToVideoInplace",
+  "inputs": {
+   "vae": [
+    "1",
+    0
+   ],
+   "image": [
+    "11",
+    0
+   ],
+   "latent": [
+    "15",
+    0
+   ],
+   "strength": 1.0,
+   "bypass": false
+  }
+ },
+ "17": {
+  "class_type": "LTXAddVideoICLoRAGuide",
+  "inputs": {
+   "positive": [
+    "9",
+    0
+   ],
+   "negative": [
+    "9",
+    1
+   ],
+   "vae": [
+    "1",
+    0
+   ],
+   "latent": [
+    "16",
+    0
+   ],
+   "image": [
+    "14",
+    0
+   ],
+   "frame_idx": 0,
+   "strength": 1.0,
+   "latent_downscale_factor": [
+    "4",
+    1
+   ],
+   "crop": "disabled",
+   "use_tiled_encode": false,
+   "tile_size": 256,
+   "tile_overlap": 64
+  }
+ },
+ "18": {
+  "class_type": "LTXVEmptyLatentAudio",
+  "inputs": {
+   "frames_number": 121,
+   "frame_rate": 24,
+   "batch_size": 1,
+   "audio_vae": [
+    "2",
+    0
+   ]
+  }
+ },
+ "19": {
+  "class_type": "LTXVConcatAVLatent",
+  "inputs": {
+   "video_latent": [
+    "17",
+    2
+   ],
+   "audio_latent": [
+    "18",
+    0
+   ]
+  }
+ },
+ "20": {
+  "class_type": "RandomNoise",
+  "inputs": {
+   "noise_seed": 42
+  }
+ },
+ "21": {
+  "class_type": "CFGGuider",
+  "inputs": {
+   "model": [
+    "4",
+    0
+   ],
+   "positive": [
+    "17",
+    0
+   ],
+   "negative": [
+    "17",
+    1
+   ],
+   "cfg": 1.0
+  }
+ },
+ "22": {
+  "class_type": "KSamplerSelect",
+  "inputs": {
+   "sampler_name": "euler_ancestral"
+  }
+ },
+ "23": {
+  "class_type": "ManualSigmas",
+  "inputs": {
+   "sigmas": "1.0, 0.99375, 0.9875, 0.98125, 0.975, 0.909375, 0.725, 0.421875, 0.0"
+  }
+ },
+ "24": {
+  "class_type": "SamplerCustomAdvanced",
+  "inputs": {
+   "noise": [
+    "20",
+    0
+   ],
+   "guider": [
+    "21",
+    0
+   ],
+   "sampler": [
+    "22",
+    0
+   ],
+   "sigmas": [
+    "23",
+    0
+   ],
+   "latent_image": [
+    "19",
+    0
+   ]
+  }
+ },
+ "25": {
+  "class_type": "LTXVSeparateAVLatent",
+  "inputs": {
+   "av_latent": [
+    "24",
+    0
+   ]
+  }
+ },
+ "26": {
+  "class_type": "LTXVCropGuides",
+  "inputs": {
+   "positive": [
+    "17",
+    0
+   ],
+   "negative": [
+    "17",
+    1
+   ],
+   "latent": [
+    "25",
+    0
+   ]
+  }
+ },
+ "27": {
+  "class_type": "LTXVLatentUpsampler",
+  "inputs": {
+   "samples": [
+    "26",
+    2
+   ],
+   "upscale_model": [
+    "5",
+    0
+   ],
+   "vae": [
+    "1",
+    0
+   ]
+  }
+ },
+ "28": {
+  "class_type": "LTXVImgToVideoInplace",
+  "inputs": {
+   "vae": [
+    "1",
+    0
+   ],
+   "image": [
+    "11",
+    0
+   ],
+   "latent": [
+    "27",
+    0
+   ],
+   "strength": 1.0,
+   "bypass": false
+  }
+ },
+ "29": {
+  "class_type": "LTXVConcatAVLatent",
+  "inputs": {
+   "video_latent": [
+    "28",
+    0
+   ],
+   "audio_latent": [
+    "25",
+    1
+   ]
+  }
+ },
+ "30": {
+  "class_type": "RandomNoise",
+  "inputs": {
+   "noise_seed": 42
+  }
+ },
+ "31": {
+  "class_type": "CFGGuider",
+  "inputs": {
+   "model": [
+    "4",
+    0
+   ],
+   "positive": [
+    "26",
+    0
+   ],
+   "negative": [
+    "26",
+    1
+   ],
+   "cfg": 1.0
+  }
+ },
+ "32": {
+  "class_type": "KSamplerSelect",
+  "inputs": {
+   "sampler_name": "euler_ancestral"
+  }
+ },
+ "33": {
+  "class_type": "ManualSigmas",
+  "inputs": {
+   "sigmas": "0.909375, 0.725, 0.421875, 0.0"
+  }
+ },
+ "34": {
+  "class_type": "SamplerCustomAdvanced",
+  "inputs": {
+   "noise": [
+    "30",
+    0
+   ],
+   "guider": [
+    "31",
+    0
+   ],
+   "sampler": [
+    "32",
+    0
+   ],
+   "sigmas": [
+    "33",
+    0
+   ],
+   "latent_image": [
+    "29",
+    0
+   ]
+  }
+ },
+ "35": {
+  "class_type": "LTXVSeparateAVLatent",
+  "inputs": {
+   "av_latent": [
+    "34",
+    0
+   ]
+  }
+ },
+ "36": {
+  "class_type": "VAEDecodeTiled",
+  "inputs": {
+   "samples": [
+    "35",
+    0
+   ],
+   "vae": [
+    "1",
+    0
+   ],
+   "tile_size": 512,
+   "overlap": 64,
+   "temporal_size": 128,
+   "temporal_overlap": 32
+  }
+ },
+ "37": {
+  "class_type": "VHS_VideoCombine",
+  "inputs": {
+   "images": [
+    "36",
+    0
+   ],
+   "frame_rate": 24.0,
+   "loop_count": 0,
+   "filename_prefix": "sprite_take",
+   "format": "video/h264-mp4",
+   "pix_fmt": "yuv420p",
+   "crf": 14,
+   "save_metadata": false,
+   "trim_to_audio": false,
+   "pingpong": false,
+   "save_output": true
+  }
+ }
+}

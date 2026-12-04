@@ -1,0 +1,7 @@
+Repaint this grey clay mannequin as a finished stylised 3D game character, keeping the exact pose, limb positions, body proportions, three-quarter view, size and position in the frame. Do not move, rotate, zoom or re-pose anything.
+
+Character: a tiny sprightly grandmother, light skin with laugh lines, white hair in a neat bun on top, big round dark glasses, a chunky cream knitted shawl over a lilac cardigan, long plum-purple skirt, soft slippers. Amused eyes looking at the viewer's left.
+
+Look: high-end vinyl designer-toy render, clean modern 3D animation feature quality, crisp micro-detail, soft large studio key light from the upper left, gentle rim light, true neutral whites, no yellow cast.
+
+Background: one perfectly flat, uniform chroma-key green (#00B140) filling the whole frame. No floor, no ground line, no cast shadow, no gradient, no vignette, no props, no text, no logos. The character must not contain any green.

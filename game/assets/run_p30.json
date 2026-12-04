@@ -1,0 +1,26 @@
+{
+ "name": "run_p30",
+ "frames": 10,
+ "w": 161,
+ "h": 256,
+ "fps": 12,
+ "loop": true,
+ "source": "run_t02_p30.mp4",
+ "video_frames": [
+  15,
+  18,
+  21,
+  24,
+  27,
+  30,
+  33,
+  36,
+  39,
+  42
+ ],
+ "seam": -2.811,
+ "baseline": 253,
+ "anchor_x": 88,
+ "vscale": 0.2598984771573604,
+ "ground_y": 1081
+}

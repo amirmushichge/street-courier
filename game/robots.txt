@@ -1,0 +1,3 @@
+User-agent: *
+Allow: /
+Sitemap: https://street-courier.vercel.app/sitemap.xml

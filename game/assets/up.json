@@ -1,0 +1,26 @@
+{
+ "name": "up",
+ "frames": 10,
+ "w": 159,
+ "h": 251,
+ "fps": 12,
+ "loop": true,
+ "source": "up_t01.mp4",
+ "video_frames": [
+  49,
+  52,
+  55,
+  58,
+  61,
+  64,
+  67,
+  70,
+  73,
+  76
+ ],
+ "seam": -2.778,
+ "baseline": 232,
+ "anchor_x": 89,
+ "vscale": 0.2598984771573604,
+ "ground_y": 1081
+}

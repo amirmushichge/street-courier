@@ -1,0 +1,7 @@
+Repaint this grey clay mannequin as a finished stylised 3D game character, keeping the exact pose, limb positions, body proportions, strict side view facing right, size and position in the frame. Do not move, rotate, zoom or re-pose anything.
+
+Character: an elegant woman in her thirties walking briskly, light olive skin, dark brown hair in a bun, camel trench coat, a long cream scarf whose end trails behind in the wind, a pale canvas tote bag in the near hand, dark navy tights, burgundy ankle boots.
+
+Look: high-end vinyl designer-toy render, clean modern 3D animation feature quality, crisp micro-detail, soft large studio key light from the upper left, gentle rim light, true neutral whites, no yellow cast.
+
+Background: one perfectly flat, uniform chroma-key green (#00B140) filling the whole frame. No floor, no ground line, no cast shadow, no gradient, no vignette, no extra props, no text, no logos. The character must not contain any green.

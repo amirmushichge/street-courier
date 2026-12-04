@@ -1,0 +1,485 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Street courier, a free browser game</title>
+<meta name="description" content="Run a courier down a city street, bounce off awnings and throw parcels to the people waiting for them. The hero, residents, dogs and windows were animated with LTX-2.5 video.">
+<link rel="canonical" href="https://street-courier.vercel.app/">
+<meta property="og:type" content="website">
+<meta property="og:title" content="Street courier">
+<meta property="og:description" content="A free browser game. Run, bounce off awnings, deliver parcels. Animated with LTX-2.5 video.">
+<meta property="og:image" content="https://street-courier.vercel.app/og.jpg">
+<meta property="og:url" content="https://street-courier.vercel.app/">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:image" content="https://street-courier.vercel.app/og.jpg">
+<meta name="theme-color" content="#f08a3c">
+<link rel="icon" href="favicon.png">
+<script type="application/ld+json">{"@context":"https://schema.org","@type":"VideoGame","name":"Street courier","url":"https://street-courier.vercel.app/","description":"A one-button browser game about a parcel courier on a city street. Sprites and city life animated with LTX-2.5 video.","genre":"Casual runner","gamePlatform":"Web browser","applicationCategory":"Game","operatingSystem":"Any","isAccessibleForFree":true,"author":{"@type":"Person","name":"Amir Mushich","url":"https://amirmushich.com"}}</script>
+<script>window.va = window.va || function () { (window.vaq = window.vaq || []).push(arguments); };</script>
+<script defer src="/_vercel/insights/script.js"></script>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<style>
+  html, body { margin: 0; height: 100%; background: #d3d5d8; overflow: hidden; touch-action: none; user-select: none; -webkit-user-select: none; }
+  canvas { display: block; width: 100vw; height: 100vh; }
+  #by { position: fixed; right: 14px; bottom: 12px; font: 500 13px/1 system-ui, sans-serif; color: rgba(40,34,60,.62); text-decoration: none; transition: opacity .4s; }
+  #by:hover { color: rgba(40,34,60,.95); }
+  .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<h1 class="sr">Street courier</h1>
+<p class="sr">A free one-button browser game. Space or tap to jump, X to throw a parcel to the person waiting for it, M for music. The courier, the residents, dogs, flowers and lit windows were animated with LTX-2.5 video; houses were built as grey blocks in Blender and painted with Nano Banana.</p>
+<a id="by" href="https://amirmushich.com/?src=courier" target="_blank" rel="noopener">Built by Amir Mushich</a>
+<script src="street_sim.js"></script>
+<script src="life.js"></script>
+<script src="snd.js"></script>
+<script>
+// Street version. Hero: LTX-2.5 sprites. Houses: Blender clay layout (grey) and its Nano Banana repaint (painted), same pixels.
+// Rules live in street_sim.js; this file only reads input and draws.
+const cv = document.getElementById('c'), cx = cv.getContext('2d'), P = new URLSearchParams(location.search), T = StreetSim.T;
+const A = {}, TOUCH = matchMedia('(pointer: coarse)').matches;
+async function img(src) {                  // three tries: a dropped request must not leave the game on a blank screen
+  for (let n = 0; ; n++) try { const i = new Image(); await new Promise((ok, no) => { i.onload = ok; i.onerror = no; i.src = n ? `${src}?r=${n}` : src; }); return i; /* onload, not decode(): decode() can wait forever in a background tab */ } catch (e) { if (n > 2) throw new Error('cannot load ' + src); await new Promise(r => setTimeout(r, 300 * (n + 1))); }
+}
+async function loadAnim(k, f) { const m = await (await fetch(`assets/${f}.json`)).json(); A[k] = { ...m, img: await img(`assets/${f}.webp`) }; }
+
+const B = {};                         // city pieces: scripts/block.py -> Nano Banana -> scripts/cut_block.py
+async function loadBlock() {
+  B.meta = await (await fetch('assets/block/block.json')).json();
+  const job = [], get = (k, f) => job.push(img(f).then(i => { B[k] = i; }));
+  for (const [n, m] of Object.entries(B.meta.houses)) { get(n + '_grey', `assets/toned/${n}_grey.webp`); if (m.painted) { get(n, `assets/toned/${n}.webp`); get(n + '_vivid', `assets/block/${n}.webp`); } }   // vivid = full colour, shown only as the reward
+  for (const n of [...Object.keys(B.meta.kit), ...Object.keys(B.meta.people)]) get(n, `assets/block/${n}.webp`);
+  for (const n of ['up', 'down']) { get(n + '_rail', `assets/toned/${n}_rail.webp`); get(n + '_grey_rail', `assets/toned/${n}_grey_rail.webp`); }   // stair rails, drawn again over the hero
+  get('mid', 'assets/toned/mid.webp'); get('sky', 'assets/layer_sky.jpg'); get('far', 'assets/layer_far.webp'); get('road', 'assets/toned/road.jpg'); get('lamp', 'assets/fg_lamp.webp');
+  B.fw = await (await fetch('assets/far_windows.json')).json();
+  B.tm = await (await fetch('assets/title/title.json')).json(); get('title', `assets/title/${(P.get('title') || 'tangerine').toLowerCase()}.webp`);
+  B.dogm = await (await fetch('assets/dog.json')).json(); for (const n of ['idle', 'bark']) get('dog_' + n, `assets/dog_${n}.webp`);
+  await Promise.all(job); await Life.load();
+}
+function put(k, m, x, y, flip) {         // piece k with metadata m, its origin at screen x, y
+  cx.drawImage(B[k], x + m.x0 * U, y - m.top * U, m.w * U, m.h * U);
+}
+// Far windows light up one by one and go dark again: somebody is home. Boxes found once by colour (assets/far_windows.json).
+function litWindows(key, k, mirror, base, hpx) {
+  const L = B.fw && B.fw[key]; if (!L) return; const [iw, ih] = B.fw.size[key], sc = hpx / ih, tw = iw * sc, per = (mirror ? 2 : 1) * tw, off = ((G.x * k * U) % per + per) % per;
+  for (let i = -1; i * tw - off < W; i++) {
+    const x0 = i * tw - off, fl = mirror && ((i % 2) + 2) % 2 === 1; if (x0 + tw < -1) continue;
+    L.forEach(([x, y, w, h], j) => {
+      const per2 = 9 + (j % 5) * 2.3, t = clock / per2 + ((j * 0.618 + i * 0.37) % 1), slot = Math.floor(t), f = t - slot;
+      if (Math.abs(Math.sin((slot + 1) * 12.99 + j * 78.2 + i * 3.1) * 43758.5) % 1 > 0.16) return;
+      const a = Math.min(1, f * 6, (1 - f) * 6) * (key === 'far' ? 0.55 : 0.75), px = fl ? x0 + (iw - x - w) * sc : x0 + x * sc;
+      cx.fillStyle = `rgba(255,206,130,${a})`; cx.fillRect(px + w * sc * 0.12, base + y * sc + h * sc * 0.1, w * sc * 0.76, h * sc * 0.8);
+    });
+  }
+}
+function layer(im, k, mirror, base, hpx, drift = 0) {  // far layers: the strip's ground line (0.738 of 1080) sits on base
+  const sc = hpx / im.height, tw = im.width * sc, per = (mirror ? 2 : 1) * tw, off = ((G.x * k * U + drift) % per + per) % per;
+  for (let i = -1; i * tw - off < W; i++) {
+    const x = i * tw - off, fl = mirror && ((i % 2) + 2) % 2 === 1; if (x + tw < -1) continue;
+    if (fl) { cx.save(); cx.translate(x + tw, 0); cx.scale(-1, 1); cx.drawImage(im, 0, base, tw + 1, hpx); cx.restore(); } else cx.drawImage(im, x, base, tw + 1, hpx);
+  }
+}
+
+let W, H, U, GY, HX;                 // U = hero height in px. Smaller than on the roof (14 % of the screen, was 30 %)
+function resize() {
+  const d = Math.min(2, devicePixelRatio || 1);
+  W = cv.width = Math.round(innerWidth * d); H = cv.height = Math.round(innerHeight * d);
+  U = Math.min(H * 0.165, W / 6.2); GY = W > H ? H * 0.715 : H * 0.6; HX = W * (W > H ? 0.26 : 0.2);
+}
+addEventListener('resize', resize);
+
+let tIn = 0, tOut = 9, hz = 0.45, cam = 0, G, mode = 'title', clock = 0, best = 0, offY = 0, airT = 0, landT = 9, hitT = 9, overT = 0, pops = [], thr = null;
+try { best = +(localStorage.getItem('street-best') || 0); } catch (e) {}
+function newRun(seed) { G = new StreetSim(seed ?? (+P.get('seed') || 1 + Math.floor(Math.random() * 1e9))); offY = 0; airT = 0; landT = hitT = 9; pops = []; thr = null; hz = LZ; cam = 0; Life.reset(); }
+function start(seed) { tOut = mode === 'title' ? 0 : 9; newRun(seed); mode = 'play'; byLink.style.opacity = 0; byLink.style.pointerEvents = 'none'; if (!window.manual) va('event', { name: 'run_start' }); }
+const byLink = document.getElementById('by');
+{ const s = P.get('src'); if (s && /^[a-z0-9_-]{1,24}$/.test(s)) { va('event', { name: 'Landing source', data: { src: s } }); P.delete('src'); history.replaceState(null, '', location.pathname + (P.toString() ? '?' + P : '')); } }
+
+// ---------- input: jump on space / up / left half of the screen, throw on X / Enter / right half
+let jumpPtr = null, note = null;
+function jumpDown() { if (mode === 'title') return start(); if (mode === 'over') { if (overT > 0.7) start(); return; } G.press(); }
+function jumpUp() { if (mode === 'play') G.release(); }
+function throwDown() { if (mode === 'play') G.throwParcel(); else jumpDown(); }
+const JK = ['Space', 'ArrowUp', 'KeyW'], TK = ['KeyX', 'Enter', 'ArrowRight', 'KeyD'];
+addEventListener('keydown', e => { if (JK.includes(e.code)) { e.preventDefault(); if (!e.repeat) jumpDown(); } else if (TK.includes(e.code)) { e.preventDefault(); if (!e.repeat) throwDown(); } });
+addEventListener('keydown', e => { if (e.repeat) return; if (e.code === 'KeyM') note = { s: Snd.toggle('music'), t: 1.6 }; if (e.code === 'KeyN') note = { s: Snd.toggle('mute'), t: 1.6 }; });
+addEventListener('keyup', e => { if (JK.includes(e.code)) jumpUp(); });
+addEventListener('pointerdown', e => { if (e.clientX < innerWidth / 2) { jumpPtr = e.pointerId; jumpDown(); } else throwDown(); });
+for (const n of ['pointerup', 'pointercancel']) addEventListener(n, e => { if (e.pointerId === jumpPtr) { jumpPtr = null; jumpUp(); } });
+addEventListener('blur', jumpUp); addEventListener('contextmenu', e => e.preventDefault());
+
+// ---------- drawing helpers
+const X = x => HX + (x - G.x) * U, Y = y => GY - y * U;
+const PAINT = ['#c9785d', '#d9a35f', '#7f9d8b', '#8c9bb8', '#c98f86'], COAT = ['#e0b23c', '#3f7f86', '#c8553d', '#6b6fb0', '#4f8a4f'];
+const INK = '#16181c';
+// typeface: a soft rounded face that fits a cute casual game (Manrope was a lab-clean design face). ?font= tries the candidates.
+const FONTS = { fredoka: ['Fredoka', 600, 0], baloo: ['Baloo 2', 700, -0.01], gluten: ['Gluten', 600, 0], manrope: ['Manrope', 500, -0.03] };
+const FONT = FONTS[(P.get('font') || 'fredoka').toLowerCase()] || FONTS.fredoka;
+{ const l = document.createElement('link'); l.rel = 'stylesheet'; l.href = `https://fonts.googleapis.com/css2?family=${FONT[0].replace(/ /g, '+')}:wght@400..700&display=swap`; document.head.appendChild(l); }
+// The hero's lane is the middle of the pavement (depth LZ), not the line where the wall meets it. Near the foot of a stair the lane
+// bends back to the wall, where the stairs are. Upper levels (terrace, roof) are at the wall.
+const LZ = 0.45;
+function laneAt(x) {
+  let z = LZ;
+  for (const g of G.segs) if (g.kind === 'stair' && Math.min(g.y0, g.y1) < 0.05) { const d = x < g.x0 ? g.x0 - x : x > g.x1 ? x - g.x1 : 0; if (d < 1.4) { const k = d / 1.4; z = Math.min(z, LZ * k * k * (3 - 2 * k)); } }
+  return z;
+}
+function support(x, y) { let f = 0, s = null; for (const g of G.segs) if (x >= g.x0 && x <= g.x1) { const v = G.yOn(g, x); if (v <= y + 0.02 && v >= f - 1e-6) { if (v > f + 1e-6 || !s) s = g; f = Math.max(f, v); } } return [f, s]; }
+function depthOf(x, y) { const [f, g] = support(x, y + 0.05); return f < 0.05 && (!g || g.kind !== 'awning') ? laneAt(x) : 0; }
+const pz = p => depthOf(p.x, p.y) * 0.4;         // customers wait a step out of their door, behind the courier's lane
+const ex = (x, z) => X(x) - z * SH * U, ey = (y, z) => Y(y) + z * KY * U;
+const GR = { sh: 0.13, sun: 0.1, warm: 0.55 };     // light and grade, tuned by eye against the ungraded frame
+const fx = [];                                    // confetti and dust
+function rect(x, y, w, h, c) { cx.fillStyle = c; cx.fillRect(x, y, w, h); }
+// ---------- the street in front, seen from above at an angle. Parallel projection: depth z shifts a point down and left and
+// nothing grows towards the camera, so all of it moves at exactly the hero's speed (a faster front edge made Amir queasy).
+const KY = 0.55, SH = 0.45, ZP = 0.9, ZM = 2.3, ZE = 3.45, gx = (x, z) => X(x) - z * SH * U, gy_ = z => GY + z * KY * U;
+function quad(x0, z0, x1, z1, c) {
+  cx.fillStyle = c; cx.beginPath(); cx.moveTo(gx(x0, z0), gy_(z0)); cx.lineTo(gx(x1, z0), gy_(z0)); cx.lineTo(gx(x1, z1), gy_(z1)); cx.lineTo(gx(x0, z1), gy_(z1)); cx.fill();
+}
+function drawRoad() {
+  const zB = (H - GY) / (KY * U) + 0.1, a = Math.floor(G.x - HX / U - 1), b = Math.ceil(G.x + (W - HX) / U + zB * SH + 1);
+  const tw = 14 * U, th = B.road.height / B.road.width * tw, off = ((X(0) % tw) + tw) % tw - tw;
+  for (let x = off; x < W; x += tw) cx.drawImage(B.road, x, GY, tw + 1, th);
+  for (const h of G.houses) if (h.type === 'open') for (let k = 0; k < 4; k++) {            // crossing on every square
+    const x = (h.a + h.b) / 2 - 0.9 + k * 0.5; if (X(x) > -3 * U && X(x) < W + 3 * U) quad(x, ZP + 0.2, x + 0.24, ZE - 0.1, 'rgba(225,226,228,.16)');
+  }
+  for (const h of G.houses) {
+    if (X(h.b) + 2 * U < 0 || X(h.a) - 2 * U > W) continue;
+    if (h.type === 'house') { quad(h.a + 0.35, 0, h.b + 0.15, ZP, `rgba(${SHC},${GR.sh})`); quad(h.a + 0.15, 0, h.b + 0.45, ZP * 0.55, `rgba(${SHC},${GR.sh * 0.6})`); }
+    else { quad(h.a + 0.6, 0, h.b - 0.2, ZP, `rgba(255,214,160,${GR.sun})`); quad(h.a + 0.9, 0.1, h.b - 0.5, ZE, `rgba(255,214,160,${GR.sun * 0.45})`); }
+  }
+}
+function drawTraffic() {                       // the road is nearer the camera than the pavement, so cars cover dogs, people and props
+  for (const c of [...cars].sort((p, q) => p.z - q.z)) drawCar(c);
+  Life.drawFront(); Life.drawSteam();
+  const g = cx.createLinearGradient(0, H * 0.93, 0, H); g.addColorStop(0, 'rgba(40,44,52,0)'); g.addColorStop(1, 'rgba(40,44,52,.28)'); cx.fillStyle = g; cx.fillRect(0, H * 0.93, W, H);
+}
+// One vehicle at a time. It is slower than the hero, so it slides back through the frame and leaves; then the road rests.
+const cars = []; let nextCar = 5;
+function moveCars(dt) {
+  for (const c of cars) c.x += c.k * StreetSim.BASE * (mode === 'play' ? Math.max(0.25, G.speedK) : 0.25) * dt;
+  for (let i = cars.length - 1; i >= 0; i--) if (cars[i].x < G.x - HX / U - 4 || cars[i].x > G.x + W / U + 4) cars.splice(i, 1);
+  if (cars.length || clock < nextCar || mode !== 'play' || Life.busy()) return;
+  nextCar = clock + 9 + Math.random() * 4; carN++;
+  const lane = carN % 2, pool = lane ? ['icecream', 'bus', 'movers'] : ['cabrio', 'flower', 'micro'], kind = pool[Math.floor(carN / 2) % 3];
+  Snd.play('car', { pan: 0.4, gap: 3 });
+  cars.push({ x: G.x + (W - HX) / U + 1.2, k: 0.5, lane, z: lane ? 1.98 : 1.2, kind, len: B.meta.kit[kind].len });
+}
+let carN = 0;
+function drawCar(c) {
+  const m = B.meta.kit[c.kind], z1 = c.z + 0.72;
+  quad(c.x + 0.05, c.z, c.x + c.len + 0.12, z1 + 0.1, `rgba(${SHC},.3)`); quad(c.x + 0.15, z1 - 0.05, c.x + c.len, z1 + 0.06, `rgba(${SHC},.35)`);   // the tyres sit on the road
+  put(c.kind, m, gx(c.x, z1), gy_(z1) + Math.sin(clock * 9 + c.x * 3) * 0.01 * U);       // the body rides on its springs
+}
+function rr(x, y, w, h, r, c) { cx.fillStyle = c; cx.beginPath(); cx.roundRect(x, y, w, h, r); cx.fill(); }
+const SHC = '58,48,98';                   // one shadow colour for the whole world: cool violet, the sun is warm and upper left
+function shadow(x, y, w, a) {             // soft pool pushed away from the sun, dense contact core right under the object
+  cx.fillStyle = `rgba(${SHC},${a * 0.55})`; cx.beginPath(); cx.ellipse(x + w * 0.22, y, w * 1.15, w * 0.2, 0, 0, 7); cx.fill();
+  cx.fillStyle = `rgba(${SHC},${a})`; cx.beginPath(); cx.ellipse(x + w * 0.05, y, w * 0.62, w * 0.1, 0, 0, 7); cx.fill();
+}
+function skyline(k, base, col, seed, minH, maxH, cw) {       // far grey blocks, no repeats in view
+  const off = G.x * k * U, w = cw * U; cx.fillStyle = col;
+  for (let i = Math.floor(off / w) - 1; i * w - off < W + w; i++) {
+    const n = Math.abs(Math.sin(i * 12.9898 + seed) * 43758.5453) % 1, m = Math.abs(Math.sin(i * 78.233 + seed) * 24634.63) % 1;
+    const h = (minH + (maxH - minH) * n) * U; cx.fillRect(i * w - off, base - h, w * (0.72 + 0.3 * m), h);
+  }
+}
+
+function drawHouse(h, painted) {
+  const m = B.meta.houses[h.art], k = painted && m.painted ? h.art : h.art + '_grey';
+  put(k, m, X(h.a), GY);
+  if (!painted || !m.painted) return;
+  const v = h.vt === undefined ? 0 : Math.max(0, Math.min(1, (4.2 - (clock - h.vt)) / 1.6));
+  if (v > 0) { cx.globalAlpha = v; put(h.art + '_vivid', m, X(h.a), GY); cx.globalAlpha = 1; }
+  Life.drawWindows(h);
+}
+function drawSeg(g) {
+  if (g.kind === 'awning') {
+    const m = B.meta.kit.awning, k = (g.kick || 0) * 0.1, x = X(g.x0);
+    cx.drawImage(B.awning, x + m.x0 * U, GY - m.top * U + k * U, m.w * U, m.h * U - k * U); return;
+  }
+  if (g === nextStair) {                                     // only the next way up is marked
+    const ax = X(g.x0 + 0.1), ay = Y(g.y0 + 1.2 + 0.06 * Math.sin(clock * 5)); cx.strokeStyle = '#fff'; cx.lineCap = cx.lineJoin = 'round'; cx.lineWidth = Math.max(3, 0.07 * U);
+    cx.beginPath(); cx.moveTo(ax - 0.15 * U, ay + 0.14 * U); cx.lineTo(ax, ay); cx.lineTo(ax + 0.15 * U, ay + 0.14 * U); cx.stroke();
+  }
+}
+let quiet = false;
+const WHO = ['baker', 'granny', 'teen'];
+function drawPerson(p, now, painted) {               // grey = Blender clay, painted = LTX take of the same frames
+  const who = WHO[p.look % 3], m = B.res[who], k = U / m.px, t = p.done ? clock - (p.t0 ?? clock) : 0, z = pz(p), x = ex(p.x, z), y = ey(p.y, z); let i;
+  if (p.done) { const c = 2 + Math.floor(t * 10); i = c < m.catch ? c : m.catch + (c - m.catch) % m.cheer; if (!painted) i += m.wait; }
+  else if (p.angry && p.angry < 1.6) i = m.wait + m.catch + m.cheer + Math.floor(p.angry * 9) % m.fist;
+  else if (now) i = m.wait + 2; else i = Math.floor(clock * 6 + p.look * 2) % m.wait;
+  shadow(x, y, 0.26 * U, quiet ? 0.14 : 0.28);
+  cx.drawImage(B['res_' + who + (painted ? '' : quiet ? '_quiet' : '_grey')], i * m.w, 0, m.w, m.h, x - m.ax * k, y - m.base * k, m.w * k, m.h * k); cx.globalAlpha = 1;
+  if (p.done) {                                      // caught at the hands, then held above the head so the face stays visible
+    const c = painted ? i : i - m.wait, h = m.hands[c], up = Math.max(0, Math.min(1, (t * 10 - 1) / 3)) * { baker: 0.27, granny: 0.21, teen: 0.17 }[who];
+    box(x + (h[0] - m.ax) * k, y + (h[1] - m.base) * k - up * U, 0.25 * U, 0);
+  }
+}
+let nextStair = null, focusX = 0, focusY = 0.6, seenJump = 0, seenClimb = 0, hudPulse = 0;
+function pickTarget() {                              // the one customer that matters now: ahead, on the hero's level
+  let t = null;
+  for (const p of G.people) if (!p.done && p.x > G.x + 0.2 && p.x < G.x + 7 && Math.abs(p.y - G.y) < 1 && (!t || p.x < t.x)) t = p;
+  return t;
+}
+function keycap(k, x, y, a = 1) {
+  const h = 0.3 * U, w = Math.max(h, (0.17 + k.length * 0.105) * U); cx.globalAlpha = a; rr(x - w / 2, y - h / 2 + 0.03 * U, w, h, 0.06 * U, 'rgba(18,20,26,.55)'); rr(x - w / 2, y - h / 2, w, h, 0.06 * U, '#fff');
+  text(k, x, y + 0.07 * U, 0.19 * U, { al: 'center', a }); cx.globalAlpha = 1;
+}
+function pin(p, hot) {                               // parcel in a white bubble above the target's head
+  const z = pz(p), x = ex(p.x, z), q = 0.23 * U * (hot ? 1.1 : 1), y = Math.max(q + 0.06 * U - cam * U, ey(p.y + (hot ? 1.72 : 1.5) + 0.04 * Math.sin(clock * 4), z));
+  cx.fillStyle = '#fff'; cx.beginPath(); cx.arc(x, y, q, 0, 7); cx.fill(); cx.beginPath(); cx.moveTo(x - q * 0.4, y + q * 0.82); cx.lineTo(x, y + q * 1.5); cx.lineTo(x + q * 0.4, y + q * 0.82); cx.fill(); box(x, y, q * 1.15, 0);
+}
+function aimLine() {                                 // dots along the parcel's path: the eye goes from the courier to the customer
+  const s = G.newShot(T.RELEASE); cx.fillStyle = '#fff';
+  for (let i = 0; i < 60; i++) {
+    const py = s.y; s.x += s.vx / 40; s.vy -= T.GRAV / 40; s.y += s.vy / 40;
+    if (i % 4 === 2) { cx.globalAlpha = 0.85 - i * 0.012; cx.beginPath(); cx.arc(ex(s.x, hz), ey(s.y, hz), 0.032 * U, 0, 7); cx.fill(); }
+    if (G.catcher(s) || (s.vy < 0 && s.y <= G.floorUnder(s.x, py))) break;
+  }
+  cx.globalAlpha = 1;
+}
+function swept(x0, x1, k, draw) {                             // vertical line moves across once, grey behind it turns painted
+  if (k <= 0) return draw(false);
+  if (k < 1) draw(false);
+  const xx = x0 + (x1 - x0) * k;
+  cx.save(); cx.beginPath(); cx.rect(x0, 0, xx - x0, H); cx.clip(); draw(true); cx.restore();
+}
+function drawOb(o) {
+  const z = depthOf(o.x + o.w / 2, o.y), x = ex(o.x, z), y = ey(o.y, z); cx.globalAlpha = o.hit ? 0.5 : 1; shadow(x + o.w * U / 2, y, o.w * U * 0.55, 0.32);
+  if (o.kind === 'dog' && B.dogm) {                    // LTX dog: idle loop, barks once when the courier comes close
+    if (o.bark === undefined && o.x - G.x < 2.6 && o.x > G.x) { o.bark = clock; Snd.play('bark', { pan: 0.25, gap: 1 }); }
+    const b = o.bark !== undefined && clock - o.bark < 5, m = B.dogm[b ? 'bark' : 'idle'], t = b ? clock - o.bark : clock + o.ph, i = Math.floor(t * m.fps) % m.n, k = U / m.px;
+    cx.drawImage(B['dog_' + (b ? 'bark' : 'idle')], (i % m.cols) * m.w, Math.floor(i / m.cols) * m.h, m.w, m.h, x + o.w * U / 2 - m.ax * k, y - m.base * k, m.w * k, m.h * k);
+  } else put(o.kind, B.meta.kit[o.kind], x, y);
+  cx.globalAlpha = 1;
+}
+const BOXC = (() => {                               // cardboard parcel with a lit top and a side, drawn once
+  const c = document.createElement('canvas'); c.width = c.height = 160; const g = c.getContext('2d'), P = (f, ...q) => { g.fillStyle = f; g.beginPath(); q.forEach((v, i) => i ? g.lineTo(...v) : g.moveTo(...v)); g.fill(); };
+  const f = g.createLinearGradient(14, 50, 130, 140); f.addColorStop(0, '#d4a56a'); f.addColorStop(1, '#b98647');
+  P(f, [14, 50], [122, 50], [122, 142], [14, 142]); P('#e3bd86', [14, 50], [40, 24], [146, 24], [122, 50]); P('#9c6d37', [122, 50], [146, 24], [146, 114], [122, 142]);
+  P('#efdcb6', [58, 50], [80, 24], [100, 24], [78, 50]); P('#ead4a8', [58, 50], [78, 50], [78, 92], [58, 92]); P('rgba(60,40,20,.35)', [26, 122], [52, 122], [52, 132], [26, 132]); P('#f4efe4', [90, 108], [114, 108], [114, 132], [90, 132]);
+  g.strokeStyle = 'rgba(80,52,24,.45)'; g.lineWidth = 2; g.strokeRect(14, 50, 108, 92); return c;
+})();
+function box(x, y, s, rot) { cx.save(); cx.translate(x, y); cx.rotate(rot); cx.drawImage(BOXC, -s * 0.66, -s * 0.66, s * 1.32, s * 1.32); cx.restore(); }
+
+function sticker(s, x, y, px, o = {}) {           // game lettering: cream fill, thick ink outline, a solid drop below
+  cx.font = `${FONT[1]} ${Math.round(px)}px '${FONT[0]}', system-ui, sans-serif`; cx.letterSpacing = `${FONT[2] * px}px`; cx.textAlign = o.al || 'center'; cx.lineJoin = 'round'; cx.globalAlpha = o.a ?? 1;
+  cx.lineWidth = px * (o.ow ?? 0.2); cx.strokeStyle = 'rgba(40,24,14,.35)'; cx.strokeText(s, x, y + px * 0.09);
+  cx.strokeStyle = o.ink || '#2b1a10'; cx.strokeText(s, x, y); cx.fillStyle = o.c || '#fff3dc'; cx.fillText(s, x, y);
+  if (o.hi !== false) { cx.save(); cx.beginPath(); cx.rect(x - W, y - px, 2 * W, px * 0.42); cx.clip(); cx.fillStyle = 'rgba(255,255,255,.55)'; cx.fillText(s, x, y); cx.restore(); }
+  cx.globalAlpha = 1; cx.letterSpacing = '0px';
+}
+function text(s, x, y, px, o = {}) {
+  cx.font = `${o.w === 400 ? 500 : FONT[1]} ${Math.round(px)}px '${FONT[0]}', system-ui, sans-serif`; cx.letterSpacing = `${(o.ls === undefined ? FONT[2] : FONT[2] + (o.ls + 0.03) * 0.3) * px}px`;
+  cx.textAlign = o.al || 'left'; cx.globalAlpha = o.a ?? 1; cx.fillStyle = o.c || INK; cx.fillText(s, x, y); cx.globalAlpha = 1; cx.letterSpacing = '0px';
+}
+
+// ---------- frame
+let last = performance.now();
+function tick(dt) {
+  clock += dt; hitT += dt; landT += dt; if (mode === 'over') overT += dt;
+  if (mode !== 'title') {
+    const n = Math.max(1, Math.ceil(dt * 120));
+    for (let i = 0; i < n; i++) { const y0 = G.y, wasAir = G.air; G.step(dt / n); if (!wasAir && !G.air && Math.abs(G.y - y0) > 0.06) offY += y0 - G.y; }
+    for (const e of G.events) {
+      Snd.event(e);
+      if (e === 'jump' || e === 'bounce' || e === 'fall') airT = 0;
+      if (e === 'land') { landT = 0; for (let i = 0; i < 5; i++) fx.push({ k: 'd', x: G.x + (i - 2) * 0.09, y: G.floorUnder(G.x, G.y + 0.05) + 0.03, z: hz, vx: (i - 2) * 0.35, vy: 0.25, t: 0, life: 0.45, r: 0 }); } if (e === 'throw' && !G.air) startThrow(); if (e === 'deliver') { Life.deliver(); hudPulse = 1; } if (e === 'jump') seenJump++; if (e === 'climb') seenClimb++; if (e === 'hit') hitT = 0;
+      if (e === 'over') { mode = 'over'; overT = 0; G.release(); const b = G.score; best = Math.max(best, b); try { localStorage.setItem('street-best', best); } catch (x) {} if (!window.manual) va('event', { name: 'run_end', data: { delivered: G.delivered, metres: Math.round(G.x) } }); byLink.style.opacity = 1; byLink.style.pointerEvents = 'auto'; }
+    }
+    G.events.length = 0;
+    for (const p of G.people) if (p.angry && !p.done && !p.heard && Math.abs(p.y - G.y) < 1) { p.heard = true; Snd.angry(p); } else if (p.done && p.t0 === undefined) { p.t0 = clock; Snd.delivered(p, WHO[p.look % 3]); pops.push({ x: p.x, y: p.y + 1.7, s: `+${p.pts}`, t: 0, p }); const z = pz(p); for (let i = 0; i < 22; i++) { const a = -Math.PI / 2 + (Math.random() - 0.5) * 2.2, v = 2 + Math.random() * 2.6; fx.push({ k: 'c', x: p.x, y: p.y + 1.2, z, vx: Math.cos(a) * v * 0.6, vy: -Math.sin(a) * v, t: 0, life: 1.2 + Math.random() * 0.5, c: PAINT[i % 5], r: Math.random() * 6, w: 0.05 + Math.random() * 0.04 }); } }
+    for (const h of G.houses) if (h.painting && h.vt === undefined) { h.vt = clock; if (h.grey) Snd.paint(); }
+    airT += dt;
+  }
+  Snd.frame();
+  moveCars(dt); Life.step(dt);
+  for (const f of fx) { f.t += dt; f.x += f.vx * dt; f.y += f.vy * dt; if (f.k === 'c') { f.vy -= 6 * dt; f.vx *= 0.985; f.r += dt * 9; } else f.vy *= 0.9; }
+  for (let i = fx.length - 1; i >= 0; i--) if (fx[i].t > fx[i].life) fx.splice(i, 1);
+  if (mode === 'title') tIn += dt; else tOut += dt;
+  hudPulse = Math.max(0, hudPulse - dt * 2); if (note && (note.t -= dt) <= 0) note = null;
+  const ft = mode === 'play' ? pickTarget() : null, k = Math.min(1, dt * 2.2);         // the light moves calmly between the hero and what is next
+  focusX += ((ft ? Math.min(3.2, (ft.x - G.x) * 0.55) : 1.6) - focusX) * k; focusY += (G.y + 0.6 - focusY) * k;
+  offY *= Math.exp(-14 * dt);
+  if (G) { const [f, g] = support(G.x, G.y + 0.05), tz = f < 0.05 && (!g || g.kind !== 'awning') ? laneAt(G.x) : 0; hz += (tz - hz) * (1 - Math.exp(-7 * dt)); }
+  cam += (Math.max(0, (G ? G.y : 0) - 0.3) * 0.3 - cam) * (1 - Math.exp(-2.2 * dt));      // the camera rises slowly with the hero: he stays near one height of the frame
+  for (const p of pops) p.t += dt; pops = pops.filter(p => p.t < 1.1);
+  draw();
+}
+// Throw sheet: three throws of 8 frames that start on different run phases; the one closest to the legs' current phase plays.
+const runJ = () => Math.floor(Math.max(0, G.x) / T.STRIDE * 10) % 10;
+function startThrow() {
+  const j = runJ(), near = [[2, 1], [10, 9], [18, 7]].map(([i, q]) => { const d = ((j - q) % 5 + 5) % 5; return [Math.min(d, 5 - d) - (((j - q) % 10 + 10) % 10 === 0 ? 0.5 : 0), i]; }).sort((a, b) => a[0] - b[0])[0];
+  thr = { i: near[1], x: G.x };
+}
+function heroFrame() {
+  if (mode === 'title' || (mode === 'over' && G.speedK < 0.25)) return [A.idle, Math.floor(clock * A.idle.fps) % A.idle.frames];
+  if (hitT < A.hit.frames / A.hit.fps) return [A.hit, Math.floor(hitT * A.hit.fps)];
+  if (G.air) { thr = null; const k = Math.max(0, Math.min(1, (T.JUMP_V - G.vy) / (2 * T.JUMP_V))); return [A.jump, airT < 0.07 && G.vy > 0 ? 2 : 3 + Math.min(4, Math.floor(k * 5))]; }
+  if (thr) { const n = Math.floor((G.x - thr.x) / T.STRIDE * 10); if (n < 5) return [A.throw, thr.i + n]; thr = null; }
+  if (G.seg && G.seg.kind === 'stair') return G.seg.y1 > G.seg.y0 ? [A.up, (runJ() + 9) % 10] : [A.down, (runJ() + 2) % 10];
+  return [A.run, Math.floor(Math.max(0, G.x) / T.STRIDE * A.run.frames) % A.run.frames];
+}
+function draw() {
+  cx.setTransform(1, 0, 0, 1, 0, 0); cx.globalAlpha = 1;
+  cx.fillStyle = '#9bb6d5'; cx.fillRect(0, 0, W, H);
+  const hb = Math.max(GY / 0.738, H * 0.95), y0 = GY - 0.738 * hb;
+  cx.setTransform(1, 0, 0, 1, 0, cam * U * 0.2); layer(B.sky, 0.02, true, y0, hb, clock * 0.05 * U); rect(0, -H, W, Math.max(0, y0) + 2 + H, '#9bb6d5');
+  Life.drawSky(); cx.setTransform(1, 0, 0, 1, 0, cam * U * 0.4); layer(B.far, 0.08, true, y0, hb); litWindows('far', 0.08, true, y0, hb); cx.setTransform(1, 0, 0, 1, 0, cam * U * 0.65); layer(B.mid, 0.24, false, GY - 0.738 * hb * 0.82, hb * 0.82); litWindows('mid', 0.24, false, GY - 0.738 * hb * 0.82, hb * 0.82);
+  const shake = hitT < 0.3 ? Math.sin(hitT * 55) * 0.03 * U * (1 - hitT / 0.3) : 0;
+  cx.setTransform(1, 0, 0, 1, shake, cam * U);
+  for (const h of G.houses) if (h.type === 'house' && X(h.a) < W + U && X(h.b) > -U) swept(X(h.a) - 0.1 * U, X(h.b) + 0.1 * U, h.grey ? h.paint : 1, p => drawHouse(h, p));
+  drawRoad(); Life.drawWalkers(); Life.drawBirds();
+  for (const h of G.houses) if (h.paint > 0 && h.paint < 1) {                            // the repaint line is the brightest thing on screen
+    const x = X(h.a) - 0.1 * U + (h.b - h.a + 0.2) * U * h.paint, g = cx.createLinearGradient(x - 0.5 * U, 0, x + 0.12 * U, 0);
+    g.addColorStop(0, 'rgba(255,244,214,0)'); g.addColorStop(0.8, 'rgba(255,244,214,.5)'); g.addColorStop(0.82, 'rgba(255,255,255,.95)'); g.addColorStop(1, 'rgba(255,255,255,0)'); cx.fillStyle = g; cx.fillRect(x - 0.5 * U, Y(3), 0.62 * U, 3 * U);
+  }
+  {
+    const fx = HX + focusX * U, fy = Y(focusY), g = cx.createRadialGradient(fx, fy, 1.9 * U, fx, fy, 7.2 * U);
+    g.addColorStop(0, 'rgba(24,34,56,0)'); g.addColorStop(0.45, 'rgba(24,34,56,.07)'); g.addColorStop(1, 'rgba(24,34,56,.27)'); cx.fillStyle = g; cx.fillRect(0, -H, W, 3 * H);
+  }
+  nextStair = mode === 'play' ? G.segs.find(g => g.kind === 'stair' && g.y1 > g.y0 && Math.abs(g.y0 - G.y) < 0.1 && g.x0 > G.x - 0.4 && g.x0 < G.x + 5) || null : null;
+  for (const g of G.segs) if (X(g.x0) < W + U && X(g.x1) > -U) drawSeg(g);
+  const aimed = mode === 'play' && G.parcels > 0 && !(G.pending > 0) && !G.shots.length ? G.aim() : null, target = aimed || (mode === 'play' ? pickTarget() : null);
+  for (const k of G.picks) if (!k.got) { cx.globalAlpha = Math.abs(k.y - G.y - 0.6) < 1.5 ? 1 : 0.35; { const z = depthOf(k.x, k.y); box(ex(k.x, z), ey(k.y + 0.04 * Math.sin(clock * 3 + k.x), z), 0.24 * U, 0); } cx.globalAlpha = 1; }
+  for (const p of G.people) {
+    const x = ex(p.x, pz(p)); if (x < -U || x > W + U) continue;
+    quiet = !(p === target || p.done);            // customers who are not next stay quiet
+    swept(x - 0.45 * U, x + 0.45 * U, p.paint, k => drawPerson(p, p === aimed, k));
+    if (p === target && p !== aimed) pin(p, false);
+    if (p.done && p.t0 !== undefined && clock - p.t0 < 0.5) { const t = (clock - p.t0) / 0.5; cx.strokeStyle = `rgba(255,255,255,${1 - t})`; cx.lineWidth = 0.09 * U * (1 - t) + 1; cx.beginPath(); cx.arc(x, ey(p.y + 0.65, pz(p)), (0.5 + 0.7 * t) * U, 0, 7); cx.stroke(); }
+  }
+  if (aimed) {
+    aimLine(); pin(aimed, true); const q = 0.76 + 0.03 * Math.sin(clock * 10); cx.strokeStyle = '#fff'; cx.lineWidth = Math.max(3, 0.06 * U); { const z = pz(aimed); cx.beginPath(); cx.arc(ex(aimed.x, z), ey(aimed.y + 0.58, z), q * U, 0, 7); cx.stroke(); }
+    if (G.delivered < 3 && !TOUCH) keycap('X', ex(aimed.x, pz(aimed)), ey(aimed.y - 0.32, pz(aimed)));
+  }
+  for (const o of G.obs) if (X(o.x) < W + U && X(o.x) > -2 * U) drawOb(o);
+  drawTraffic();
+  if (mode === 'play' && !TOUCH && !G.air) {
+    const o = seenJump < 3 && G.obs.find(o => !o.hit && Math.abs(o.y - G.y) < 0.3 && o.x - G.x > 0.15 && o.x - G.x < 1.9);
+    if (o) keycap('Space', ex(o.x + o.w / 2, depthOf(o.x, o.y)), ey(o.y + o.h + 0.42, depthOf(o.x, o.y))); else if (nextStair && seenClimb < 2 && nextStair.x0 - G.x < 2.2) keycap('Space', X(nextStair.x0 + 0.1), Y(nextStair.y0 + 1.6));
+  }
+  { const hx = ex(G.x, hz), hy0 = ey(G.y + 0.5, hz), g = cx.createRadialGradient(hx, hy0, 0.1 * U, hx, hy0, 0.95 * U); g.addColorStop(0, 'rgba(255,250,238,.42)'); g.addColorStop(1, 'rgba(255,250,238,0)'); cx.fillStyle = g; cx.fillRect(hx - U, hy0 - U, 2 * U, 2 * U); }
+  const [a, fi] = heroFrame(), s = U / A.run.h, hy = G.y + offY, [gy, sg] = support(G.x, G.y + 0.05), sk = Math.max(0.3, 1 - (G.y - gy) * 0.6), hx = ex(G.x, hz);
+  {                                            // the shadow lies on what is under the feet: a step, the roof, the pavement; it never spills over an edge
+    const st = sg && sg.kind === 'stair', w = (st ? 0.1 : 0.27) * U * sk;
+    cx.save(); if (sg && sg.y0 + sg.y1 > 0.05) { cx.beginPath(); cx.rect(X(sg.x0), -H, X(sg.x1) - X(sg.x0), 3 * H); cx.clip(); }
+    shadow(hx, ey(gy, hz), w, (st ? 0.26 : 0.32) * sk); cx.restore();
+  }
+  const blink = G.invuln > 0 && hitT > A.hit.frames / A.hit.fps;
+  if (blink) cx.globalAlpha = 0.55;                           // steady see-through instead of flashing
+  const sq = landT < 0.14 && !G.air ? 1 - landT / 0.14 : 0; cx.save(); cx.translate(hx, ey(hy, hz)); cx.scale(1 + 0.06 * sq, 1 - 0.08 * sq); cx.translate(-hx, -ey(hy, hz));
+  cx.drawImage(a.img, fi * a.w, 0, a.w, a.h, hx - a.anchor_x * s, ey(hy, hz) - a.baseline * s, a.w * s, a.h * s); cx.restore(); cx.globalAlpha = 1;
+  railsOver(hx - a.anchor_x * s, ey(hy, hz) - a.baseline * s, a.w * s, a.h * s);
+  for (const q of G.shots) {                                   // the parcel in flight leads the eye
+    q.z = q.z ?? hz; q.z += (depthOf(q.x, Math.max(0, q.y - 1)) - q.z) * 0.08; const SX = x => ex(x, q.z), SY = y => ey(y, q.z);
+    for (let i = 5; i > 0; i--) { const t = i * 0.035, x = q.x - q.vx * t, y = q.y - q.vy * t - T.GRAV * t * t / 2; cx.fillStyle = `rgba(255,255,255,${0.5 - i * 0.08})`; cx.beginPath(); cx.arc(SX(x), SY(y), (0.1 - i * 0.012) * U, 0, 7); cx.fill(); }
+    box(SX(q.x), SY(q.y), 0.36 * U, q.rot);
+  }
+  for (const f of fx) {
+    const x = ex(f.x, f.z), y = ey(f.y, f.z), k = f.t / f.life;
+    if (f.k === 'c') { cx.save(); cx.translate(x, y); cx.rotate(f.r); cx.scale(1, Math.cos(f.r * 1.7)); cx.globalAlpha = Math.min(1, (1 - k) * 3); cx.fillStyle = f.c; cx.fillRect(-f.w * U / 2, -f.w * U * 0.3, f.w * U, f.w * U * 0.6); cx.restore(); }
+    else { cx.globalAlpha = 0.32 * (1 - k); cx.fillStyle = '#e9e4da'; cx.beginPath(); cx.arc(x, y, (0.05 + 0.12 * k) * U, 0, 7); cx.fill(); }
+  }
+  cx.globalAlpha = 1;
+  for (const p of pops) { const a = Math.min(1, (1.1 - p.t) * 3), y = Math.max(0.5 * U - cam * U, Y(p.y - 0.2 + p.t * 0.3)), k = 1 + 0.35 * Math.max(0, 1 - p.t * 6); sticker(p.s, X(p.x) + 0.62 * U, y, 0.4 * U * k, { a, c: "#ffd45c", ow: 0.24 }); }
+
+  drawFg();
+  // ---------- HUD and cards
+  cx.setTransform(1, 0, 0, 1, 0, 0);
+  if (GR.warm > 0) {
+    // colour script: the run starts in a cool pink morning and ends in golden hour, so a long run feels like a journey
+    const d = mode === 'title' ? 0 : Math.min(1, Math.max(0, G.x / 160)), k = d * d * (3 - 2 * d), mix = (p, q) => p.map((v, i) => Math.round(v + (q[i] - v) * k)).join(',');
+    cx.globalCompositeOperation = 'soft-light'; const g = cx.createLinearGradient(0, 0, W * 0.4, H), w = GR.warm * (1 + 0.5 * k);
+    g.addColorStop(0, `rgba(${mix([255, 196, 128], [255, 150, 60])},${w})`); g.addColorStop(0.55, `rgba(${mix([255, 226, 186], [255, 196, 120])},${w * 0.5})`); g.addColorStop(1, `rgba(${mix([120, 150, 200], [150, 96, 170])},${w * 0.6})`);
+    cx.fillStyle = g; cx.fillRect(0, 0, W, H);
+    if (k > 0) { cx.globalCompositeOperation = 'multiply'; cx.fillStyle = `rgba(255,214,170,${0.16 * k})`; cx.fillRect(0, 0, W, H); }   // the light itself turns amber
+    cx.globalCompositeOperation = 'source-over';
+  }
+  const u = Math.min(H / 720, W / 560);
+  if (mode !== 'title') {
+    // three facts only: parcels left, three in a row repaint a house, score
+    box(34 * u, 36 * u, 26 * u, 0); sticker(`${G.parcels}`, 56 * u, 46 * u, 28 * u, { al: 'left', ow: 0.24 }); sticker(`${G.score}`, W - 24 * u, 46 * u, 30 * u, { al: 'right', ow: 0.24, c: '#ffd45c' });
+    if (mode === 'play') for (let i = 0; i < 3; i++) {
+      const on = i < Math.min(3, G.streak), q = (7 + (on && i === Math.min(3, G.streak) - 1 ? 4 * hudPulse : 0)) * u, x = 112 * u + i * 22 * u;
+      cx.beginPath(); cx.arc(x, 36 * u, q, 0, 7); if (on) { cx.fillStyle = G.streak >= 3 ? '#ffd27a' : '#fff'; cx.fill(); } else { cx.strokeStyle = 'rgba(255,255,255,.7)'; cx.lineWidth = 1.6 * u; cx.stroke(); }
+    }
+  }
+  if (note) sticker(note.s, W / 2, 46 * u, 18 * u, { ow: 0.28, hi: false, c: '#fff', a: Math.min(1, note.t * 3) });
+  const tb = (mode === 'title' || tOut < 1.6) && B.tm ? drawTitle(u) : 0;
+  if (mode !== 'play') {
+    const fs = Math.min(W * 0.1, H * 0.13), y = mode === 'title' ? tb - fs * 0.42 - 20 * u : H * 0.12 + fs * 0.8, big = `${G.score}`;
+    if (mode !== 'title') sticker(big, W / 2, y, fs);
+    const sub = mode === 'title' ? (TOUCH ? ['Tap to run', 'Left half jumps, right half throws a parcel'] : ['Space to run', 'Space jumps, X throws a parcel', 'M music, N mute']) : [`${G.delivered} delivered · best run of ${G.bestStreak} · record ${best}`, TOUCH ? 'Tap to run again' : 'Space to run again'];
+    sub.forEach((l, i) => sticker(l, mode === 'title' ? W * 0.56 : W / 2, y + (mode === 'title' ? fs * 0.42 + 44 * u : 40 * u) + 30 * i * u, 18 * u, { ow: 0.28, hi: false, c: '#fff', a: mode === 'title' ? Math.max(0, Math.min(1, (tIn - 1.2 - i * 0.12) * 3)) : 1 }));
+  }
+}
+// Title: paper letters cut from the lettering pop in one by one, wobble a little while waiting, and fly off on start.
+function drawTitle(u) {
+  const m = B.tm, th = Math.min(H * 0.44, W * 0.36 * m.h / m.w), k = th / m.h, x0 = W * 0.56 - m.w * k / 2, y0 = H * 0.05, back = t => { const c = 1.9; return 1 + (c + 1) * (t - 1) ** 3 + c * (t - 1) ** 2; };
+  m.pieces.forEach((p, j) => {
+    const t = Math.min(1, (tIn - 0.2 - j * 0.07) / 0.42); if (t <= 0) return;
+    const o = mode === 'title' ? 0 : Math.max(0, tOut - j * 0.035), e = back(t), side = j % 2 ? 1 : -1;
+    const cxp = x0 + (p.x + p.w / 2) * k, cyp = y0 + (p.y + p.h / 2) * k - o * o * H * 2.2 + (1 - t) * 0.08 * th;
+    cx.save(); cx.globalAlpha = Math.max(0, 1 - o * 1.4); cx.translate(cxp, cyp);
+    cx.rotate((1 - t) * side * 0.45 + Math.sin(clock * 1.7 + j * 1.3) * 0.018 * t + o * side * 2.2); cx.scale(e, e);
+    cx.drawImage(B.title, p.ax, p.ay, p.aw, p.ah, -p.w * k / 2, -p.h * k / 2, p.w * k, p.h * k); cx.restore();
+  });
+  return y0 + th;
+}
+// The stair rails stand on the open edge of the steps, nearer than the courier: where he overlaps them they are drawn
+// again on top (cut by scripts/cut_rails.py), so he runs up and down behind the bars.
+function railsOver(x, y, w, h) {
+  cx.save(); cx.beginPath(); cx.rect(x, y, w, h); cx.clip();
+  for (const hs of G.houses) if (hs.type === 'house' && B[hs.art + '_rail'] && X(hs.a) < x + w && X(hs.b) > x) {
+    const m = B.meta.houses[hs.art];
+    swept(X(hs.a) - 0.1 * U, X(hs.b) + 0.1 * U, hs.grey ? hs.paint : 1, p => put(hs.art + (p ? '_rail' : '_grey_rail'), m, X(hs.a), GY));
+  }
+  cx.restore();
+}
+// Foreground, nearer than the road: bunting tied to a house and running across the street towards the lens, and now and
+// then a lamp post sliding past, soft and a little dark, so the frame has depth like a film camera. Faster parallax than the world; never on the title screen.
+const FLAGS = ['#fff3dc', '#8fb3a0', '#9cc1e6', '#f2b48a', '#3a5fc4', '#f6d37a'];
+function drawFg() {
+  const fade = mode === 'title' ? 0 : Math.min(1, tOut * 1.5); if (fade <= 0) return;
+  cx.save(); cx.globalAlpha = fade; cx.setTransform(1, 0, 0, 1, 0, 0); cx.filter = 'blur(0.8px)';
+  for (const hs of G.houses) {                                   // bunting tied under a cornice, running across the street to the
+    if (hs.type !== 'house' || Math.abs(Math.sin(hs.a * 91.7) * 4375.5) % 1 < 0.45) continue;   // houses behind the camera
+    const xa = hs.a + (hs.art === 'up' ? 7.7 : 0.45), ya = GY - 2.62 * U + cam * U, K = 1.5;
+    if (X(xa) < -U * 3 || X(xa) > W + U) continue;
+    const yn = Math.min(-0.12 * H, GY - 1.2 * U - 1.42 * U * (1 + K) + cam * U * (1 + K));
+    const at = t => { const k = 1 + K * t; return [HX + (xa - G.x) * U * k, ya + (yn - ya) * t + 0.38 * U * k * 4 * t * (1 - t) + Math.sin(clock * 1.3 + hs.a) * 0.03 * U * k * Math.sin(Math.PI * t), k]; };
+    cx.strokeStyle = 'rgba(60,50,60,.6)'; cx.beginPath();
+    for (let i = 0; i <= 30; i++) { const [x, y, k] = at(i / 30); cx.lineWidth = Math.max(1.2, 0.012 * U * k); i ? cx.lineTo(x, y) : cx.moveTo(x, y); } cx.stroke();
+    cx.fillStyle = 'rgba(60,50,60,.7)'; cx.beginPath(); cx.arc(...at(0).slice(0, 2), Math.max(2, 0.025 * U), 0, 7); cx.fill();   // the knot on the wall
+    for (let i = 1, N = 16; i < N; i++) {
+      const t = (i / N) ** 1.15, [x, y, k] = at(t), [x2, y2] = at(t + 0.45 / N), w = Math.hypot(x2 - x, y2 - y), h = 0.3 * U * k;
+      if (y > H || x < -h || x > W + h) continue;
+      cx.save(); cx.translate(x, y); cx.rotate(Math.atan2(y2 - y, x2 - x) + Math.sin(clock * 3.1 + i * 0.9 + hs.a) * 0.09);
+      cx.fillStyle = FLAGS[(i + Math.round(hs.a)) % FLAGS.length]; cx.beginPath(); cx.moveTo(0, 0); cx.lineTo(w, 0); cx.lineTo(w / 2, h); cx.closePath(); cx.fill();
+      cx.fillStyle = 'rgba(58,48,98,.18)'; cx.beginPath(); cx.moveTo(w / 2, 0); cx.lineTo(w, 0); cx.lineTo(w / 2, h); cx.closePath(); cx.fill(); cx.restore();
+    }
+  }
+  cx.restore(); cx.save(); cx.setTransform(1, 0, 0, 1, 0, cam * U * 1.15); cx.globalAlpha = fade;
+  if (B.lamp) {                                                                         // a lamp post every 40 m or so, very near the lens
+    const kL = 1.7, gap = 40, lx = wx => HX + (wx - G.x * kL) * U, h = H * 1.25, w = B.lamp.width * h / B.lamp.height;
+    cx.filter = 'blur(3px) brightness(0.78) saturate(0.85)';
+    for (let n = Math.floor((G.x * kL - HX / U) / gap) - 1; lx(n * gap) < W + w; n++) { const x = lx(n * gap + 17); if (x > -w && x < W + w) cx.drawImage(B.lamp, x - w / 2, H * 1.04 - h, w, h); }
+  }
+  cx.restore();
+}
+function frame(now) { const dt = Math.min(0.04, Math.max(0.001, (now - last) / 1000)); last = now; if (!window.manual) tick(dt); requestAnimationFrame(frame); }
+(async () => {
+  resize(); newRun();
+  await Promise.all([loadBlock(), loadAnim('run', 'run_p30'), loadAnim('idle', 'idle'), loadAnim('jump', 'jump'), loadAnim('hit', 'hit'), loadAnim('throw', 'throw'), loadAnim('up', 'up'), loadAnim('down', 'down')]);
+  try { await Promise.race([document.fonts.load(`${FONT[1]} 40px '${FONT[0]}'`), new Promise(r => setTimeout(r, 1500))]); } catch (e) {}   // never wait for the font server
+  window.ready = true; last = performance.now(); requestAnimationFrame(frame);
+})();
+</script>
+</body>
+</html>

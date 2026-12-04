@@ -1,0 +1,6 @@
+Repaint the objects in this grey 3D layout as finished game props: change only the materials, colours and surface detail. Keep the framing, scale, position, outline and viewing angle of every object exactly as in the layout. The background stays the same flat uniform chroma green from edge to edge: no ground, no shadow, nothing else.
+
+Top row, left to right, three original small toy-like cars, all facing right, seen from slightly above at the same slanted angle as the layout: a cream two-tone sedan, a dusty blue delivery van, a mustard-yellow hatchback. No badges, no licence plates.
+Bottom row, left to right: a street awning on two thin dark iron posts with broad orange and cream stripes; a market fruit stall with oranges and lemons under a small striped canopy; a wooden crate with iron straps; a parked burgundy motor scooter facing left; a small brown and white terrier dog in strict side view facing left with a blue collar; a terracotta pot with a round bush of cream and pink flowers; a galvanised metal roof vent box with louvres.
+
+Look: stylised 3D like a high-end vinyl designer-toy animated film, chunky soft-edged shapes, crisp clean detail, soft key light from the upper left, true neutral whites, slight damp sheen. No people, no text, no letters, no logos, no green on the objects.

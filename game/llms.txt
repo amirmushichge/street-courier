@@ -1,0 +1,13 @@
+# Street courier
+
+> A free one-button browser game by Amir Mushich. A parcel courier runs down a city street; the player jumps (Space or tap), bounces off shop awnings and throws parcels (X) to residents waiting for them. Grey houses turn to colour once their parcel arrives.
+
+## How it was made
+- Hero sprites (run, jump, throw, climb, hit), residents, walkers, dogs, flower boxes and lit shop windows: LTX-2.5 video on Comfy Cloud, guided by Blender depth renders through an IC-LoRA, then cut into sprite sheets.
+- Houses and street props: grey blocks laid out in Blender, painted with Nano Banana (image editing) on the same pixels, so grey and colour versions line up.
+- Ambience and the first music loop: LTX-2.5 audio. Final music: Lyria. Sound effects: ElevenLabs.
+- Game: plain Canvas 2D in one HTML page, no engine.
+
+## Links
+- Play: https://street-courier.vercel.app/
+- Author: https://amirmushich.com

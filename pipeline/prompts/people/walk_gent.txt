@@ -1,0 +1,7 @@
+Repaint this grey clay mannequin as a finished stylised 3D game character, keeping the exact pose, limb positions, body proportions, strict side view facing right, size and position in the frame. Do not move, rotate, zoom or re-pose anything.
+
+Character: a small stooped old gentleman, warm brown skin, white moustache, charcoal flat cap, long chocolate-brown overcoat, a rolled newspaper tucked under the near arm, dark wooden walking cane with a brass knob in the near hand, grey trousers, polished cream shoes.
+
+Look: high-end vinyl designer-toy render, clean modern 3D animation feature quality, crisp micro-detail, soft large studio key light from the upper left, gentle rim light, true neutral whites, no yellow cast.
+
+Background: one perfectly flat, uniform chroma-key green (#00B140) filling the whole frame. No floor, no ground line, no cast shadow, no gradient, no vignette, no extra props, no text, no logos. The character must not contain any green.

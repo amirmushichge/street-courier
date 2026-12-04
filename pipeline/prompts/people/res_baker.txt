@@ -1,0 +1,7 @@
+Repaint this grey clay mannequin as a finished stylised 3D game character, keeping the exact pose, limb positions, body proportions, three-quarter view, size and position in the frame. Do not move, rotate, zoom or re-pose anything.
+
+Character: a round cheerful baker in his fifties, big belly, bushy dark moustache, rosy tan skin, tall puffy white chef hat, warm mustard-yellow shirt with rolled sleeves, a big clean white apron over the belly with a little flour on it, dark brown checked trousers, cream shoes. Friendly open eyes looking at the viewer's left.
+
+Look: high-end vinyl designer-toy render, clean modern 3D animation feature quality, crisp micro-detail, soft large studio key light from the upper left, gentle rim light, true neutral whites, no yellow cast.
+
+Background: one perfectly flat, uniform chroma-key green (#00B140) filling the whole frame. No floor, no ground line, no cast shadow, no gradient, no vignette, no props, no text, no logos. The character must not contain any green.
